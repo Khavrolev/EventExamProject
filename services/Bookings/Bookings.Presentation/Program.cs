@@ -9,6 +9,7 @@ builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerConfiguration();
 builder.Services.AddJwtAuthentication(builder.Configuration);
+builder.Services.AddOpenTelemetryConfiguration(builder.Configuration);
 
 builder.Services.AddBookingsApplicationServices();
 builder.Services.AddBookingsInfrastructureServices(builder.Configuration);
@@ -26,6 +27,7 @@ if (app.Environment.IsDevelopment())
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
+app.MapPrometheusScrapingEndpoint();
 
 try
 {

@@ -8,6 +8,7 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerConfiguration();
+builder.Services.AddOpenTelemetryConfiguration(builder.Configuration);
 
 builder.Services.AddUsersApplicationServices();
 builder.Services.AddUsersInfrastructureServices(builder.Configuration);
@@ -24,6 +25,7 @@ if (app.Environment.IsDevelopment())
 
 app.UseAuthorization();
 app.MapControllers();
+app.MapPrometheusScrapingEndpoint();
 
 try
 {
