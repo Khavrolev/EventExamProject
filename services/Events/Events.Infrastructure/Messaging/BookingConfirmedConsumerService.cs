@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Text;
 using System.Text.Json;
 using Confluent.Kafka;
 using Contracts;
@@ -59,6 +61,18 @@ public class BookingConfirmedConsumerService(
                     {
                         continue;
                     }
+
+                    var parentContext = KafkaTraceContext.Extract(headerName =>
+                        consumeResult.Message.Headers?.TryGetLastBytes(headerName, out var bytes) == true
+                            ? Encoding.UTF8.GetString(bytes)
+                            : null);
+
+                    using var activity = KafkaTraceContext.ActivitySource.StartActivity(
+                        $"kafka.consume {consumeResult.Topic}",
+                        ActivityKind.Consumer,
+                        parentContext);
+                    activity?.SetTag("messaging.system", "kafka");
+                    activity?.SetTag("messaging.destination.name", consumeResult.Topic);
 
                     if (consumeResult.Topic == KafkaTopics.BookingConfirmed)
                     {
@@ -263,12 +277,24 @@ public class BookingConfirmedConsumerService(
     {
         try
         {
+            using var activity = KafkaTraceContext.ActivitySource.StartActivity(
+                $"kafka.publish {KafkaTopics.BookingRejected}",
+                ActivityKind.Producer);
+            activity?.SetTag("messaging.system", "kafka");
+            activity?.SetTag("messaging.destination.name", KafkaTopics.BookingRejected);
+            activity?.SetTag("messaging.kafka.message.key", eventId.ToString());
+
+            var headers = new Headers();
+            KafkaTraceContext.Inject(activity ?? Activity.Current, (name, value) =>
+                headers.Add(name, Encoding.UTF8.GetBytes(value)));
+
             var rejected = new BookingRejected(bookingId, eventId, reason, DateTime.UtcNow);
             var json = JsonSerializer.Serialize(rejected);
             producer.Produce(KafkaTopics.BookingRejected, new Message<string, string>
             {
                 Key = eventId.ToString(),
-                Value = json
+                Value = json,
+                Headers = headers
             });
             logger.LogInformation("Published BookingRejected for booking {BookingId}: {Reason}", bookingId, reason);
         }

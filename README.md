@@ -86,15 +86,18 @@
 
 | Сервис / Ресурс | Хост-порт | Внутренний порт контейнера | Назначение |
 |---|---|---|---|
-| Users Service | `5001` | `5001` | REST API аутентификации и пользователей |
-| Events Service | `5002` | `5002` | REST API управления мероприятиями |
-| Bookings Service | `5003` | `5003` | REST API управления бронированиями |
+| Users Service | `5001` | `5001` | REST API аутентификации и пользователей, метрики `/metrics` |
+| Events Service | `5002` | `5002` | REST API управления мероприятиями, метрики `/metrics` |
+| Bookings Service | `5003` | `5003` | REST API управления бронированиями, метрики `/metrics` |
 | Users Database | `5455` | `5432` | PostgreSQL БД сервиса Users (`users`) |
 | Events Database | `5454` | `5432` | PostgreSQL БД сервиса Events (`events`) |
 | Bookings Database | `5456` | `5432` | PostgreSQL БД сервиса Bookings (`bookings`) |
 | Redis Cache | `6379` | `6379` | Распределённый кеш сервиса Events |
 | Apache Kafka | `9092` | `29092` | Брокер сообщений (`INTERNAL://kafka:29092`, `EXTERNAL://localhost:9092`) |
 | Zookeeper | — | `2181` | Координатор Kafka |
+| Prometheus | `9090` | `9090` | Сбор и хранение метрик (`http://localhost:9090`) |
+| Jaeger | `16686` / `4317` | `16686` / `4317` | Jaeger UI (`16686`) и OTLP gRPC коллектор (`4317`) |
+| Grafana | `3000` | `3000` | Дашборды мониторинга (`http://localhost:3000`) |
 
 ---
 
@@ -255,6 +258,59 @@
 - **Логирование без падения**: если контейнер Redis недоступен, упал, или сетевой запрос завершился по таймауту, исключение перехватывается и логируется (`ILogger.LogError`). Ошибка **не пробрасывается** клиенту.
 - **Плавная деградация (Graceful Degradation)**: при ошибке чтения метод `GetAsync` возвращает `null`. Для сервиса это выглядит как штатный промах кеша (`Cache Miss`), запрос прозрачно перенаправляется напрямую в PostgreSQL, и пользователь получает актуальный ответ `200 OK`.
 - **Автономный запуск сервиса**: благодаря параметру `AbortOnConnectFail = false` сервис `Events` успешно запускается и готов обслуживать HTTP-запросы даже в сценарии, когда Redis полностью отключён.
+
+---
+
+## Наблюдаемость и мониторинг (Observability)
+
+Во все три микросервиса (`Users`, `Events`, `Bookings`) интегрирован стек наблюдаемости для сбора метрик, распределённой трассировки и структурированных логов.
+
+### Используемые инструменты
+
+1. **OpenTelemetry SDK (`OpenTelemetryExtensions`)**
+   - **Трейсы (OTLP → Jaeger):** автоматическая инструментация входящих HTTP-запросов (`AspNetCore`), исходящих HTTP-запросов (`HttpClient`) и SQL-запросов к PostgreSQL через EF Core (`EntityFrameworkCore`). Имена сервисов в телеметрии: `users-service`, `events-service`, `bookings-service`.
+   - **Сквозная трассировка через Kafka и Outbox (`KafkaTraceContext`):** W3C-заголовки `traceparent`/`tracestate` сохраняются в `Booking`/`OutboxMessage` и передаются в заголовках Kafka-сообщений (`booking-confirmed`, `booking-cancelled`, `booking-rejected`), связывая цепочку `Bookings → Kafka → Events → Bookings` в единый трейс в Jaeger.
+   - **Метрики (Prometheus):** инструментация ASP.NET Core (`http_server_request_duration_seconds`, `http_server_active_requests`) и рантайма .NET (`dotnet_gc_collections_total`, `dotnet_thread_pool_thread_count`, `dotnet_thread_pool_queue_length` и др.). Каждый сервис отдаёт метрики на эндпоинте `/metrics`.
+2. **Структурированное логирование (`Serilog`)**
+   - Подключён `Serilog.AspNetCore` с `CompactJsonFormatter`. Все логи выводятся в консоль в формате компактного JSON с уровнем, временной меткой (`@t`), шаблоном сообщения (`@mt`), `SourceContext` и структурированными свойствами.
+   - Уровни логирования и настройки `Otlp` задаются в `appsettings.json` каждого сервиса (в Docker переменная `Otlp__Endpoint=http://jaeger:4317` переопределяет адрес коллектора).
+3. **Prometheus (`prom/prometheus:v2.51.0`)**
+   - Конфигурация в [prometheus.yml](prometheus.yml): опрос эндпоинтов `/metrics` всех трёх сервисов (`users-service:5001`, `events-service:5002`, `bookings-service:5003`) каждые `15s`.
+4. **Jaeger (`jaegertracing/all-in-one:1.56`)**
+   - Принимает трейсы по OTLP gRPC на порту `4317` и отображает распределённые трассировки в веб-интерфейсе.
+5. **Grafana (`grafana/grafana:10.4.2`)**
+   - Настроена через provisioning: источник данных Prometheus ([prometheus.yml](grafana/provisioning/datasources/prometheus.yml)) и дашборд **EventAPI Microservices Observability** ([eventapi-dashboard.json](grafana/dashboards/eventapi-dashboard.json)) подключаются автоматически при старте контейнера.
+   - На дашборде отображаются:
+     - **HTTP Request Latency (p50, p95, p99)** — `http_server_request_duration_seconds_bucket`
+     - **HTTP Throughput (RPS)** — `http_server_request_duration_seconds_count`
+     - **HTTP Active Requests** — `http_server_active_requests`
+     - **HTTP Error Rate % (4xx / 5xx)** — доля ошибок 4xx и 5xx в `%` от общего RPS (`http_server_request_duration_seconds_count`)
+     - **.NET Runtime: GC Collections & Thread Pool** — `dotnet_gc_collections_total`, `dotnet_thread_pool_thread_count`, `dotnet_thread_pool_queue_length`
+
+### Запуск и доступ к UI мониторинга
+
+Запуск всей платформы вместе со стеком наблюдаемости:
+
+```bash
+docker compose up -d --build
+```
+
+Если сервисы уже собраны и нужно запустить только контейнеры мониторинга:
+
+```bash
+docker compose up -d prometheus jaeger grafana
+```
+
+Адреса веб-интерфейсов и эндпоинтов:
+
+| Инструмент / Эндпоинт | URL | Примечание |
+|---|---|---|
+| **Prometheus UI** | `http://localhost:9090` | Таргеты: `http://localhost:9090/targets` |
+| **Jaeger UI** | `http://localhost:16686` | Трейсы сервисов `users-service`, `events-service`, `bookings-service` |
+| **Grafana UI** | `http://localhost:3000` | Логин `admin`, пароль из `GRAFANA_ADMIN_PASSWORD` (по умолчанию `admin`); папка `EventAPI` |
+| **Users `/metrics`** | `http://localhost:5001/metrics` | Метрики в формате Prometheus |
+| **Events `/metrics`** | `http://localhost:5002/metrics` | Метрики в формате Prometheus |
+| **Bookings `/metrics`** | `http://localhost:5003/metrics` | Метрики в формате Prometheus |
 
 ---
 

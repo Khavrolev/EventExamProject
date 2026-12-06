@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Text.Json;
 using Bookings.Application.Abstractions;
 using Bookings.Application.DTOs;
@@ -36,7 +37,7 @@ public class BookingService(
                     $"Active bookings limit ({MaxActiveBookingsPerUser}) exceeded");
             }
 
-            var newBookingEntity = Booking.CreatePending(eventId, userId);
+            var newBookingEntity = Booking.CreatePending(eventId, userId, Activity.Current?.Id);
             await bookingRepository.AddAsync(newBookingEntity);
 
             return BookingInfoDto.FromBooking(newBookingEntity);
@@ -83,7 +84,8 @@ public class BookingService(
         var outboxMessage = OutboxMessage.Create(
             KafkaTopics.BookingCancelled,
             foundBooking.EventId.ToString(),
-            JsonSerializer.Serialize(cancelledEvent));
+            JsonSerializer.Serialize(cancelledEvent),
+            Activity.Current?.Id);
 
         await outboxRepository.AddAsync(outboxMessage);
 
