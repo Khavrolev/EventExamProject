@@ -30,6 +30,9 @@ internal sealed class OutboxMessageConfiguration : IEntityTypeConfiguration<Outb
         builder.Property(o => o.Error)
             .HasMaxLength(2000);
 
+        builder.Property(o => o.TraceParent)
+            .HasMaxLength(128);
+
         builder.HasIndex(o => o.ProcessedAt);
     }
 }

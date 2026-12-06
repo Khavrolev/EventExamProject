@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Text;
 using System.Text.Json;
 using Bookings.Application.Abstractions;
 using Bookings.Domain.Entities;
@@ -50,6 +52,18 @@ public class BookingRejectedConsumerService(
                     {
                         continue;
                     }
+
+                    var parentContext = KafkaTraceContext.Extract(headerName =>
+                        consumeResult.Message.Headers?.TryGetLastBytes(headerName, out var bytes) == true
+                            ? Encoding.UTF8.GetString(bytes)
+                            : null);
+
+                    using var activity = KafkaTraceContext.ActivitySource.StartActivity(
+                        $"kafka.consume {KafkaTopics.BookingRejected}",
+                        ActivityKind.Consumer,
+                        parentContext);
+                    activity?.SetTag("messaging.system", "kafka");
+                    activity?.SetTag("messaging.destination.name", KafkaTopics.BookingRejected);
 
                     ProcessMessage(consumeResult.Message.Value);
                     consumer.StoreOffset(consumeResult);

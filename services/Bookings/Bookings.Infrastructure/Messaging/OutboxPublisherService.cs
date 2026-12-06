@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using Bookings.Application.Abstractions;
+using Contracts;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -27,6 +29,13 @@ public class OutboxPublisherService(
                 {
                     try
                     {
+                        var parentContext = KafkaTraceContext.TryParse(message.TraceParent);
+                        using var activity = KafkaTraceContext.ActivitySource.StartActivity(
+                            $"kafka.outbox.dispatch {message.Topic}",
+                            ActivityKind.Internal,
+                            parentContext);
+                        activity?.SetTag("outbox.message_id", message.Id.ToString());
+
                         await eventProducer.PublishAsync(message.Topic, message.Key, message.Payload, stoppingToken);
                         await outboxRepository.MarkAsProcessedAsync(message.Id, stoppingToken);
                         logger.LogInformation("Dispatched outbox message {MessageId} to topic {Topic}", message.Id, message.Topic);

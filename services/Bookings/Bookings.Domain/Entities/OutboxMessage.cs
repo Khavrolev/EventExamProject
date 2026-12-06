@@ -9,13 +9,15 @@ public class OutboxMessage
     public DateTime CreatedAt { get; set; }
     public DateTime? ProcessedAt { get; set; }
     public string? Error { get; set; }
+    public string? TraceParent { get; set; }
 
-    public static OutboxMessage Create(string topic, string key, string payload) => new()
+    public static OutboxMessage Create(string topic, string key, string payload, string? traceParent = null) => new()
     {
         Id = Guid.NewGuid(),
         Topic = topic,
         Key = key,
         Payload = payload,
-        CreatedAt = DateTime.UtcNow
+        CreatedAt = DateTime.UtcNow,
+        TraceParent = traceParent
     };
 }

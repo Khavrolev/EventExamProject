@@ -1,3 +1,4 @@
+using Contracts;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
@@ -28,6 +29,7 @@ public static class OpenTelemetryExtensions
         services.AddOpenTelemetry()
             .ConfigureResource(resource => resource.AddService(serviceName: serviceName))
             .WithTracing(tracing => tracing
+                .AddSource(KafkaTraceContext.ActivitySourceName)
                 .AddAspNetCoreInstrumentation()
                 .AddHttpClientInstrumentation()
                 .AddEntityFrameworkCoreInstrumentation()

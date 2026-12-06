@@ -269,6 +269,7 @@
 
 1. **OpenTelemetry SDK (`OpenTelemetryExtensions`)**
    - **Трейсы (OTLP → Jaeger):** автоматическая инструментация входящих HTTP-запросов (`AspNetCore`), исходящих HTTP-запросов (`HttpClient`) и SQL-запросов к PostgreSQL через EF Core (`EntityFrameworkCore`). Имена сервисов в телеметрии: `users-service`, `events-service`, `bookings-service`.
+   - **Сквозная трассировка через Kafka и Outbox (`KafkaTraceContext`):** W3C-заголовки `traceparent`/`tracestate` сохраняются в `Booking`/`OutboxMessage` и передаются в заголовках Kafka-сообщений (`booking-confirmed`, `booking-cancelled`, `booking-rejected`), связывая цепочку `Bookings → Kafka → Events → Bookings` в единый трейс в Jaeger.
    - **Метрики (Prometheus):** инструментация ASP.NET Core (`http_server_request_duration_seconds`, `http_server_active_requests`) и рантайма .NET (`dotnet_gc_collections_total`, `dotnet_thread_pool_thread_count`, `dotnet_thread_pool_queue_length` и др.). Каждый сервис отдаёт метрики на эндпоинте `/metrics`.
 2. **Структурированное логирование (`Serilog`)**
    - Подключён `Serilog.AspNetCore` с `CompactJsonFormatter`. Все логи выводятся в консоль в формате компактного JSON с уровнем, временной меткой (`@t`), шаблоном сообщения (`@mt`), `SourceContext` и структурированными свойствами.
@@ -283,7 +284,7 @@
      - **HTTP Request Latency (p50, p95, p99)** — `http_server_request_duration_seconds_bucket`
      - **HTTP Throughput (RPS)** — `http_server_request_duration_seconds_count`
      - **HTTP Active Requests** — `http_server_active_requests`
-     - **HTTP Error Rate (4xx / 5xx)** — `http_server_request_duration_seconds_count`
+     - **HTTP Error Rate % (4xx / 5xx)** — доля ошибок 4xx и 5xx в `%` от общего RPS (`http_server_request_duration_seconds_count`)
      - **.NET Runtime: GC Collections & Thread Pool** — `dotnet_gc_collections_total`, `dotnet_thread_pool_thread_count`, `dotnet_thread_pool_queue_length`
 
 ### Запуск и доступ к UI мониторинга
@@ -306,7 +307,7 @@ docker compose up -d prometheus jaeger grafana
 |---|---|---|
 | **Prometheus UI** | `http://localhost:9090` | Таргеты: `http://localhost:9090/targets` |
 | **Jaeger UI** | `http://localhost:16686` | Трейсы сервисов `users-service`, `events-service`, `bookings-service` |
-| **Grafana UI** | `http://localhost:3000` | Логин `admin`, пароль `admin`; папка дашбордов `EventAPI` |
+| **Grafana UI** | `http://localhost:3000` | Логин `admin`, пароль из `GRAFANA_ADMIN_PASSWORD` (по умолчанию `admin`); папка `EventAPI` |
 | **Users `/metrics`** | `http://localhost:5001/metrics` | Метрики в формате Prometheus |
 | **Events `/metrics`** | `http://localhost:5002/metrics` | Метрики в формате Prometheus |
 | **Bookings `/metrics`** | `http://localhost:5003/metrics` | Метрики в формате Prometheus |

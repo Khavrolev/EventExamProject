@@ -10,12 +10,13 @@ public class Booking
     public BookingStatus Status { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime? ProcessedAt { get; set; }
+    public string? TraceParent { get; set; }
 
     private Booking()
     {
     }
 
-    public static Booking CreatePending(Guid eventId, Guid userId)
+    public static Booking CreatePending(Guid eventId, Guid userId, string? traceParent = null)
     {
         return new Booking
         {
@@ -23,7 +24,8 @@ public class Booking
             EventId = eventId,
             UserId = userId,
             Status = BookingStatus.Pending,
-            CreatedAt = DateTime.UtcNow
+            CreatedAt = DateTime.UtcNow,
+            TraceParent = traceParent
         };
     }
 

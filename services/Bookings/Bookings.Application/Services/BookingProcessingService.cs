@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using Bookings.Application.Abstractions;
 using Bookings.Domain.Entities;
@@ -64,6 +65,14 @@ public class BookingProcessingService(
                 return;
             }
 
+            var parentContext = KafkaTraceContext.TryParse(booking.TraceParent);
+            using var activity = KafkaTraceContext.ActivitySource.StartActivity(
+                "booking.process",
+                ActivityKind.Internal,
+                parentContext);
+            activity?.SetTag("booking.id", booking.Id.ToString());
+            activity?.SetTag("event.id", booking.EventId.ToString());
+
             booking.Confirm();
             await bookingRepository.UpdateAsync(booking);
             logger.LogInformation("Booking {BookingId} confirmed in database", booking.Id);
@@ -78,7 +87,8 @@ public class BookingProcessingService(
             var outboxMessage = OutboxMessage.Create(
                 KafkaTopics.BookingConfirmed,
                 booking.EventId.ToString(),
-                JsonSerializer.Serialize(confirmedEvent));
+                JsonSerializer.Serialize(confirmedEvent),
+                Activity.Current?.Id);
 
             await outboxRepository.AddAsync(outboxMessage, stoppingToken);
 

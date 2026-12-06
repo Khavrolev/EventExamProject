@@ -28,5 +28,8 @@ internal sealed class BookingConfiguration : IEntityTypeConfiguration<Booking>
             .IsRequired();
 
         builder.Property(b => b.ProcessedAt);
+
+        builder.Property(b => b.TraceParent)
+            .HasMaxLength(128);
     }
 }
